@@ -7,7 +7,7 @@ A full-stack, production-ready Todo & Task Management web application built for 
 * **Project Name:** `todo_app_fastapi`
 * **Repository:** `https://github.com/dehemi2001/todo_app_fastapi.git`
 * **Production Domain:** `https://todoapp.dynv6.net`
-* **Backend:** Python 3.12+ (developed on Python 3.14), FastAPI, Uvicorn, SQLAlchemy 2.0, `psycopg[binary]` (psycopg v3), **Alembic** (schema migrations), Pydantic v2 (`pydantic-settings`, `email-validator`), **`PyJWT`**, **`bcrypt`**
+* **Backend:** Python 3.12+ (developed on Python 3.14), FastAPI (fully async), Uvicorn, SQLAlchemy 2.0 Async (`sqlalchemy[asyncio]`), `asyncpg`, **Alembic** (async schema migrations), Pydantic v2 (`pydantic-settings`, `email-validator`), **`PyJWT`**, **`bcrypt`** (offloaded via `asyncio.to_thread`), **`aiosmtplib`** (async Gmail SMTP)
 * **Frontend:** React 18+, TypeScript, Vite, Tailwind CSS, React Router, Axios
 * **Database:** PostgreSQL 16 (managed via Alembic migrations + `app/seed.py`, plus standalone `backend/database/init.sql` for raw SQL / `pgAdmin` documentation)
 * **Email Service:** Gmail SMTP (`smtp.gmail.com`, port `587` TLS) using a 16-character **Google App Password** (with safe console-logging fallback when SMTP credentials are not configured)
@@ -94,7 +94,7 @@ Handles email confirmation and password reset links securely.
 ## 4. Backend Specification (FastAPI)
 
 ### 4.1 Environment Variables (`backend/.env.example`)
-Individual PostgreSQL fields are kept in `.env` (no duplicated `DATABASE_URL`). `config.py` dynamically builds the URL-encoded SQLAlchemy connection string (`postgresql+psycopg://...`) from these values.
+Individual PostgreSQL fields are kept in `.env` (no duplicated `DATABASE_URL`). `config.py` dynamically builds the URL-encoded async SQLAlchemy connection string (`postgresql+asyncpg://...`) from these values.
 
 ```env
 # Application Environment (development | production)
@@ -126,11 +126,11 @@ CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
 ### 4.2 Database Connection & Pool Settings
-* SQLAlchemy 2.0 engine uses `postgresql+psycopg://` with `pool_pre_ping=True`, `pool_size=5`, and `max_overflow=5` to handle idle reconnects cleanly and stay light on memory/connections in production.
-* Alembic (`backend/alembic/env.py`) reads the same `settings.database_url` from `app.config` so migrations never hardcode credentials in `alembic.ini`.
+* SQLAlchemy 2.0 async engine (`create_async_engine`) uses `postgresql+asyncpg://` with `pool_pre_ping=True`, `pool_size=5`, `max_overflow=5`, and `expire_on_commit=False` on `async_sessionmaker` to handle idle reconnects cleanly and avoid lazy-load errors.
+* Alembic (`backend/alembic/env.py`, async template) reads the same `settings.database_url` from `app.config` so migrations never hardcode credentials in `alembic.ini`.
 
-### 4.3 Email Flow (Gmail App Password + Dev Fallback)
-* Uses Python's standard `smtplib` + `email.message.EmailMessage` over `STARTTLS` on `smtp.gmail.com:587`.
+### 4.3 Email Flow (Async Gmail App Password + Dev Fallback)
+* Uses `aiosmtplib` + `email.message.EmailMessage` over `STARTTLS` on `smtp.gmail.com:587` for fully non-blocking async email delivery.
 * Dispatched via FastAPI `BackgroundTasks` so API responses stay fast.
 * **Fallback:** If `SMTP_USER` or `SMTP_PASSWORD` is empty or placeholder, logs the verification/reset URL cleanly to the server console instead of failing.
 * **Account Confirmation Link:** `${FRONTEND_URL}/verify-email?token=<secure_token>` (expires in 24 hours, UTC `TIMESTAMPTZ`).

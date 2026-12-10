@@ -1,7 +1,8 @@
 fastapi[standard]
-sqlalchemy
-psycopg[binary]
+sqlalchemy[asyncio]
+asyncpg
 alembic
 pydantic-settings
 PyJWT
 bcrypt
+aiosmtplib

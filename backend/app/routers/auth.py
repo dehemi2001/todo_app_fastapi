@@ -1,0 +1,328 @@
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.email_service import send_password_reset_email, send_verification_email
+from app.models import AuthToken, Category, User
+from app.schemas import (
+    AuthResponse,
+    EmailRequest,
+    MessageResponse,
+    ResetPasswordRequest,
+    UserLogin,
+    UserRegister,
+    UserResponse,
+)
+from app.security import (
+    create_access_token,
+    generate_secure_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
+
+router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+
+VERIFY_TOKEN_EXPIRE_HOURS = 24
+RESET_TOKEN_EXPIRE_MINUTES = 30
+
+DEFAULT_CATEGORIES = [
+    ("Work", "#3B82F6"),
+    ("Study", "#8B5CF6"),
+    ("Personal", "#10B981"),
+]
+
+
+@router.post(
+    "/register",
+    response_model=MessageResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def register(
+    payload: UserRegister,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    existing = await db.execute(select(User).where(User.email == payload.email))
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        )
+
+    user = User(
+        full_name=payload.full_name,
+        email=payload.email,
+        password_hash=await hash_password(payload.password),
+        is_verified=False,
+    )
+    db.add(user)
+    await db.flush()
+
+    token_str = generate_secure_token()
+    verification_token = AuthToken(
+        user_id=user.id,
+        token=token_str,
+        token_type="verify_email",
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=VERIFY_TOKEN_EXPIRE_HOURS),
+        used=False,
+    )
+    db.add(verification_token)
+    await db.commit()
+
+    background_tasks.add_task(
+        send_verification_email,
+        user.email,
+        user.full_name,
+        token_str,
+    )
+
+    return MessageResponse(
+        message="Registration successful. Please check your email to verify your account."
+    )
+
+
+@router.get("/verify-email", response_model=MessageResponse)
+async def verify_email(
+    token: str = Query(..., min_length=10, max_length=255),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    result = await db.execute(
+        select(AuthToken).where(
+            AuthToken.token == token.strip(),
+            AuthToken.token_type == "verify_email",
+        )
+    )
+    auth_token = result.scalar_one_or_none()
+
+    if auth_token is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid verification token.",
+        )
+    if auth_token.used:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This verification link has already been used.",
+        )
+    if auth_token.expires_at < datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This verification link has expired. Please request a new one.",
+        )
+
+    user_result = await db.execute(select(User).where(User.id == auth_token.user_id))
+    user = user_result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User account not found.",
+        )
+
+    user.is_verified = True
+    await db.execute(
+        update(AuthToken)
+        .where(
+            AuthToken.user_id == user.id,
+            AuthToken.token_type == "verify_email",
+            AuthToken.used.is_(False),
+        )
+        .values(used=True)
+    )
+
+    category_count = await db.scalar(
+        select(func.count(Category.id)).where(Category.user_id == user.id)
+    )
+    if not category_count:
+        db.add_all(
+            [
+                Category(user_id=user.id, name=name, color=color)
+                for name, color in DEFAULT_CATEGORIES
+            ]
+        )
+
+    await db.commit()
+
+    return MessageResponse(
+        message="Email verified successfully. You can now log in."
+    )
+
+
+@router.post("/resend-verification", response_model=MessageResponse)
+async def resend_verification(
+    payload: EmailRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    result = await db.execute(select(User).where(User.email == payload.email))
+    user = result.scalar_one_or_none()
+
+    if user is not None and not user.is_verified:
+        await db.execute(
+            update(AuthToken)
+            .where(
+                AuthToken.user_id == user.id,
+                AuthToken.token_type == "verify_email",
+                AuthToken.used.is_(False),
+            )
+            .values(used=True)
+        )
+
+        token_str = generate_secure_token()
+        db.add(
+            AuthToken(
+                user_id=user.id,
+                token=token_str,
+                token_type="verify_email",
+                expires_at=datetime.now(timezone.utc)
+                + timedelta(hours=VERIFY_TOKEN_EXPIRE_HOURS),
+                used=False,
+            )
+        )
+        await db.commit()
+
+        background_tasks.add_task(
+            send_verification_email,
+            user.email,
+            user.full_name,
+            token_str,
+        )
+
+    return MessageResponse(
+        message="If an unverified account exists for this email, a new verification link has been sent."
+    )
+
+
+@router.post("/login", response_model=AuthResponse)
+async def login(
+    payload: UserLogin,
+    db: AsyncSession = Depends(get_db),
+) -> AuthResponse:
+    result = await db.execute(select(User).where(User.email == payload.email))
+    user = result.scalar_one_or_none()
+
+    if user is None or not await verify_password(payload.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password.",
+        )
+
+    if not user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email address before logging in.",
+        )
+
+    access_token = create_access_token(user.id)
+    return AuthResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user),
+    )
+
+
+@router.get("/me", response_model=UserResponse)
+async def get_me(current_user: User = Depends(get_current_user)) -> User:
+    return current_user
+
+
+@router.post("/forgot-password", response_model=MessageResponse)
+async def forgot_password(
+    payload: EmailRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    result = await db.execute(select(User).where(User.email == payload.email))
+    user = result.scalar_one_or_none()
+
+    if user is not None:
+        await db.execute(
+            update(AuthToken)
+            .where(
+                AuthToken.user_id == user.id,
+                AuthToken.token_type == "reset_password",
+                AuthToken.used.is_(False),
+            )
+            .values(used=True)
+        )
+
+        token_str = generate_secure_token()
+        db.add(
+            AuthToken(
+                user_id=user.id,
+                token=token_str,
+                token_type="reset_password",
+                expires_at=datetime.now(timezone.utc)
+                + timedelta(minutes=RESET_TOKEN_EXPIRE_MINUTES),
+                used=False,
+            )
+        )
+        await db.commit()
+
+        background_tasks.add_task(
+            send_password_reset_email,
+            user.email,
+            user.full_name,
+            token_str,
+        )
+
+    return MessageResponse(
+        message="If an account exists for this email, a password reset link has been sent."
+    )
+
+
+@router.post("/reset-password", response_model=MessageResponse)
+async def reset_password(
+    payload: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    result = await db.execute(
+        select(AuthToken).where(
+            AuthToken.token == payload.token,
+            AuthToken.token_type == "reset_password",
+        )
+    )
+    auth_token = result.scalar_one_or_none()
+
+    if auth_token is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid password reset token.",
+        )
+    if auth_token.used:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This password reset link has already been used.",
+        )
+    if auth_token.expires_at < datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This password reset link has expired. Please request a new one.",
+        )
+
+    user_result = await db.execute(select(User).where(User.id == auth_token.user_id))
+    user = user_result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User account not found.",
+        )
+
+    user.password_hash = await hash_password(payload.new_password)
+    await db.execute(
+        update(AuthToken)
+        .where(
+            AuthToken.user_id == user.id,
+            AuthToken.token_type == "reset_password",
+            AuthToken.used.is_(False),
+        )
+        .values(used=True)
+    )
+    await db.commit()
+
+    return MessageResponse(
+        message="Password reset successfully. You can now log in with your new password."
+    )

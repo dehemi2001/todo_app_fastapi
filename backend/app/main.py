@@ -11,8 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import engine, get_db
-from app.routers import auth
-from app.routers import auth, categories
+from app.routers import auth, categories, todos
 
 logging.basicConfig(
     level=logging.INFO,
@@ -48,6 +47,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(categories.router)
+app.include_router(todos.router)
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(

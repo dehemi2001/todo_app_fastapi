@@ -3,16 +3,19 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
 from app.email_service import send_password_reset_email, send_verification_email
 from app.models import AuthToken, Category, User
 from app.schemas import (
     AuthResponse,
+    ChangePasswordRequest,
     EmailRequest,
     MessageResponse,
     ResetPasswordRequest,
     UserLogin,
+    UserProfileUpdate,
     UserRegister,
     UserResponse,
 )
@@ -61,18 +64,27 @@ async def register(
         is_verified=False,
     )
     db.add(user)
-    await db.flush()
 
-    token_str = generate_secure_token()
-    verification_token = AuthToken(
-        user_id=user.id,
-        token=token_str,
-        token_type="verify_email",
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=VERIFY_TOKEN_EXPIRE_HOURS),
-        used=False,
-    )
-    db.add(verification_token)
-    await db.commit()
+    try:
+        await db.flush()
+
+        token_str = generate_secure_token()
+        verification_token = AuthToken(
+            user_id=user.id,
+            token=token_str,
+            token_type="verify_email",
+            expires_at=datetime.now(timezone.utc)
+            + timedelta(hours=VERIFY_TOKEN_EXPIRE_HOURS),
+            used=False,
+        )
+        db.add(verification_token)
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists.",
+        ) from exc
 
     background_tasks.add_task(
         send_verification_email,
@@ -229,6 +241,17 @@ async def login(
 async def get_me(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
+@router.patch("/me", response_model=UserResponse)
+async def update_me(
+    payload: UserProfileUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    current_user.full_name = payload.full_name
+    await db.commit()
+    await db.refresh(current_user)
+    return current_user
+
 @router.post("/me/avatar", response_model=UserResponse)
 async def upload_avatar(
     file: UploadFile = File(...),
@@ -265,6 +288,31 @@ async def remove_avatar(
     await db.refresh(current_user)
     await delete_media_file(old_avatar_url)
     return current_user
+
+@router.post("/change-password", response_model=MessageResponse)
+async def change_password(
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MessageResponse:
+    if not await verify_password(
+        payload.current_password, current_user.password_hash
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect.",
+        )
+
+    if payload.current_password == payload.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from your current password.",
+        )
+
+    current_user.password_hash = await hash_password(payload.new_password)
+    await db.commit()
+
+    return MessageResponse(message="Password changed successfully.")
 
 
 @router.post("/forgot-password", response_model=MessageResponse)

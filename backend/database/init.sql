@@ -3,6 +3,7 @@
 -- Matches Alembic migrations:
 --   1) create_initial_tables
 --   2) add_updated_at_trigger_and_todos_view
+--   3) add_avatar_url_and_image_url_columns
 -- ============================================================
 
 -- 1. Users Table

@@ -149,6 +149,8 @@ CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 * `POST /api/auth/resend-verification` — Invalidates/creates a fresh verification link if the user exists and is not yet verified (returns a generic success message to avoid enumeration).
 * `POST /api/auth/login` — Checks credentials and ensures `is_verified == True` (returns clear `403` error if unverified). Returns `PyJWT` access token + user info.
 * `GET /api/auth/me` — Returns current authenticated user profile (including `avatar_url`).
+* `PATCH /api/auth/me` — Updates the logged-in user's profile (`full_name`).
+* `POST /api/auth/change-password` — Verifies current password and updates to a new strong password.
 * `POST /api/auth/me/avatar` — Uploads/replaces the logged-in user's profile avatar (JPEG/PNG/WEBP, max 5 MB).
 * `DELETE /api/auth/me/avatar` — Removes the user's avatar and deletes the old file from disk.
 * `POST /api/auth/forgot-password` — Generates `reset_password` token and sends reset link via Gmail (always returns a generic success message to avoid email enumeration).
@@ -302,6 +304,7 @@ Designed for a **1 GB RAM / 1 OCPU** Ubuntu VPS running PostgreSQL and multiple 
   * Build React production bundle with `VITE_API_BASE_URL=/api` (`npm run build` → `frontend/dist/`).
   * **Nginx** serves `frontend/dist/` directly at `/` with `try_files $uri $uri/ /index.html;` (for React Router routes like `/verify-email` and `/reset-password`), serves uploaded images at `/media/` (`alias /home/ubuntu/todo_app_fastapi/backend/media/;`), and proxies `/api/` to `http://127.0.0.1:8006`.
   * Single domain (`todoapp.dynv6.net`) + single **Certbot** SSL certificate (`certbot --nginx -d todoapp.dynv6.net`), eliminating cross-origin CORS issues in production.
+  * **Nginx rate limiting (`limit_req_zone`)** on `/api/auth/` routes to protect login, registration, and password reset endpoints against brute-force abuse with zero extra Python RAM overhead.
 
 ---
 

@@ -1,59 +1,39 @@
-import { useEffect, useState } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { CheckCircle2, Database, Loader2, XCircle } from 'lucide-react';
-import { reportsApi } from './api/reportsApi';
-import { AuthProvider } from './context/AuthContext';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { CheckCircle2, LogOut } from 'lucide-react';
+import ProtectedRoute from './components/ProtectedRoute';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
-import type { HealthResponse } from './types';
-import { API_BASE_URL, extractApiError } from './utils/helpers';
+import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import LoginPage from './pages/LoginPage';
+import RegisterPage from './pages/RegisterPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
+import VerifyEmailPage from './pages/VerifyEmailPage';
 
-function ScaffoldStatusPage() {
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    reportsApi
-      .getHealth()
-      .then((res) => setHealth(res))
-      .catch((err) => setError(extractApiError(err).message))
-      .finally(() => setLoading(false));
-  }, []);
+function DashboardPlaceholder() {
+  const { user, logout } = useAuth();
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-            <Database className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold text-slate-900">TaskFlow Frontend Ready</h1>
-            <p className="text-xs text-slate-500">React + TypeScript + Vite + Tailwind v4</p>
-          </div>
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+          <CheckCircle2 className="h-6 w-6" />
         </div>
-
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-500">
-            Backend Connectivity ({API_BASE_URL})
-          </p>
-          {loading ? (
-            <div className="flex items-center gap-2 text-sm text-slate-600">
-              <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-              Checking FastAPI &amp; PostgreSQL...
-            </div>
-          ) : health ? (
-            <div className="flex items-center gap-2 text-sm font-medium text-emerald-700">
-              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-              API: {health.status} &bull; PostgreSQL: {health.database} ({health.environment})
-            </div>
-          ) : (
-            <div className="flex items-start gap-2 text-sm text-rose-700">
-              <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
-              <span>{error || 'Unable to connect to backend.'}</span>
-            </div>
-          )}
-        </div>
+        <h1 className="text-xl font-bold text-slate-900">
+          Signed in as {user?.full_name}
+        </h1>
+        <p className="mt-1 text-sm text-slate-500">{user?.email}</p>
+        <p className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-600">
+          Authentication is fully wired! The full Dashboard, Profile Settings, Summary
+          Reports, Categories, and Todos UI arrive in Commits 15 &amp; 16.
+        </p>
+        <button
+          type="button"
+          onClick={logout}
+          className="mt-6 inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+        >
+          <LogOut className="h-4 w-4" />
+          Sign out
+        </button>
       </div>
     </div>
   );
@@ -65,7 +45,17 @@ export default function App() {
       <ToastProvider>
         <AuthProvider>
           <Routes>
-            <Route path="*" element={<ScaffoldStatusPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+
+            <Route element={<ProtectedRoute />}>
+              <Route path="/" element={<DashboardPlaceholder />} />
+            </Route>
+
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AuthProvider>
       </ToastProvider>

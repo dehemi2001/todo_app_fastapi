@@ -5,6 +5,7 @@ from fastapi import Depends, FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database import engine, get_db
 from app.routers import auth, categories, reports, todos
+from app.media_service import MEDIA_ROOT, ensure_media_dirs
 
 logging.basicConfig(
     level=logging.INFO,
@@ -49,6 +51,9 @@ app.include_router(auth.router)
 app.include_router(categories.router)
 app.include_router(todos.router)
 app.include_router(reports.router)
+
+ensure_media_dirs()
+app.mount("/media", StaticFiles(directory=str(MEDIA_ROOT)), name="media")
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(

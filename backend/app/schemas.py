@@ -95,6 +95,7 @@ class UserResponse(BaseModel):
     full_name: str
     email: EmailStr
     is_verified: bool
+    avatar_url: str | None = None
     created_at: datetime
 
 
@@ -217,6 +218,7 @@ class TodoResponse(BaseModel):
     status: TodoStatus
     priority: TodoPriority
     due_date: date | None
+    image_url: str | None = None
     category_id: int | None
     category: CategoryResponse | None = None
     created_at: datetime

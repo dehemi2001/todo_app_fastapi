@@ -42,6 +42,7 @@ Schema is managed by **Alembic migrations** (`backend/alembic/`) for dev/product
 | `email` | `VARCHAR(255)` | `UNIQUE NOT NULL` |
 | `password_hash` | `TEXT` | `NOT NULL` |
 | `is_verified` | `BOOLEAN` | `DEFAULT FALSE NOT NULL` |
+| `avatar_url` | `VARCHAR(255)` | `NULL` |
 | `created_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP NOT NULL` |
 
 ### 3.2 `auth_tokens`
@@ -75,6 +76,7 @@ Handles email confirmation and password reset links securely.
 | `status` | `VARCHAR(20)` | `DEFAULT 'pending' NOT NULL CHECK (status IN ('pending', 'in_progress', 'completed'))` |
 | `priority` | `VARCHAR(10)` | `DEFAULT 'medium' NOT NULL CHECK (priority IN ('low', 'medium', 'high'))` |
 | `due_date` | `DATE` | `NULL` |
+| `image_url` | `VARCHAR(255)` | `NULL` |
 | `created_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP NOT NULL` |
 | `updated_at` | `TIMESTAMPTZ` | `DEFAULT CURRENT_TIMESTAMP NOT NULL` |
 
@@ -146,7 +148,9 @@ CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 * `GET /api/auth/verify-email?token=...` — Validates token (exists, unused, not expired in UTC), sets `is_verified = True`, marks token used, seeds 3 default categories (`Work`, `Study`, `Personal`) if none exist.
 * `POST /api/auth/resend-verification` — Invalidates/creates a fresh verification link if the user exists and is not yet verified (returns a generic success message to avoid enumeration).
 * `POST /api/auth/login` — Checks credentials and ensures `is_verified == True` (returns clear `403` error if unverified). Returns `PyJWT` access token + user info.
-* `GET /api/auth/me` — Returns current authenticated user profile.
+* `GET /api/auth/me` — Returns current authenticated user profile (including `avatar_url`).
+* `POST /api/auth/me/avatar` — Uploads/replaces the logged-in user's profile avatar (JPEG/PNG/WEBP, max 5 MB).
+* `DELETE /api/auth/me/avatar` — Removes the user's avatar and deletes the old file from disk.
 * `POST /api/auth/forgot-password` — Generates `reset_password` token and sends reset link via Gmail (always returns a generic success message to avoid email enumeration).
 * `POST /api/auth/reset-password` — Validates token, updates `password_hash`, marks token used.
 
@@ -166,7 +170,9 @@ CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 * `GET /api/todos/{todo_id}` — Returns a single todo owned by the user.
 * `POST /api/todos` — Creates a new todo with Pydantic validation; verifies `category_id` (if provided) belongs to the current user.
 * `PUT /api/todos/{todo_id}` — Updates fields (`title`, `description`, `status`, `priority`, `due_date`, `category_id`), verifies `category_id` ownership if provided; `updated_at` is refreshed automatically.
-* `DELETE /api/todos/{todo_id}` — Permanently deletes the todo owned by the user.
+* `POST /api/todos/{todo_id}/image` — Uploads/replaces an attachment image on a todo owned by the user (JPEG/PNG/WEBP, max 5 MB).
+* `DELETE /api/todos/{todo_id}/image` — Removes the todo's attachment image and deletes the old file from disk.
+* `DELETE /api/todos/{todo_id}` — Permanently deletes the todo owned by the user (and cleans up its attached image from disk).
 
 #### Reports (`/api/reports`) *(Protected)*
 * `GET /api/reports/summary` — Runs PostgreSQL aggregation queries and returns:
@@ -232,6 +238,7 @@ todo_app_fastapi/
 │   │   ├── schemas.py           # Pydantic v2 request/response schemas & validators
 │   │   ├── security.py          # bcrypt password hashing, PyJWT encode/decode, get_current_user
 │   │   ├── email_service.py     # Gmail SMTP sender + dev console fallback
+│   │   ├── media_service.py     # Validated async image upload/delete (avatars & todo images)
 │   │   ├── seed.py              # Idempotent demo seed script (python -m app.seed)
 │   │   └── routers/
 │   │       ├── __init__.py
@@ -293,7 +300,7 @@ Designed for a **1 GB RAM / 1 OCPU** Ubuntu VPS running PostgreSQL and multiple 
   * Database setup on server: create PostgreSQL database & user → configure `backend/.env` (`chmod 600`) → `alembic upgrade head` → `python -m app.seed`.
 * **Frontend Static Serving (Zero Node.js Runtime RAM):**
   * Build React production bundle with `VITE_API_BASE_URL=/api` (`npm run build` → `frontend/dist/`).
-  * **Nginx** serves `frontend/dist/` directly at `/` with `try_files $uri $uri/ /index.html;` (for React Router routes like `/verify-email` and `/reset-password`) and proxies `/api/` to `http://127.0.0.1:8006`.
+  * **Nginx** serves `frontend/dist/` directly at `/` with `try_files $uri $uri/ /index.html;` (for React Router routes like `/verify-email` and `/reset-password`), serves uploaded images at `/media/` (`alias /home/ubuntu/todo_app_fastapi/backend/media/;`), and proxies `/api/` to `http://127.0.0.1:8006`.
   * Single domain (`todoapp.dynv6.net`) + single **Certbot** SSL certificate (`certbot --nginx -d todoapp.dynv6.net`), eliminating cross-origin CORS issues in production.
 
 ---

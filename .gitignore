@@ -29,3 +29,6 @@ deployments.txt
 .DS_Store
 Thumbs.db
 *.log
+
+# Uploaded media files
+backend/media/

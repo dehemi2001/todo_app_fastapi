@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +23,7 @@ from app.security import (
     hash_password,
     verify_password,
 )
+from app.media_service import delete_media_file, save_image
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -226,6 +227,43 @@ async def login(
 
 @router.get("/me", response_model=UserResponse)
 async def get_me(current_user: User = Depends(get_current_user)) -> User:
+    return current_user
+
+@router.post("/me/avatar", response_model=UserResponse)
+async def upload_avatar(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    old_avatar_url = current_user.avatar_url
+    new_avatar_url = await save_image(file, "avatars")
+
+    current_user.avatar_url = new_avatar_url
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        await delete_media_file(new_avatar_url)
+        raise
+
+    await db.refresh(current_user)
+    await delete_media_file(old_avatar_url)
+    return current_user
+
+
+@router.delete("/me/avatar", response_model=UserResponse)
+async def remove_avatar(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    old_avatar_url = current_user.avatar_url
+    if old_avatar_url is None:
+        return current_user
+
+    current_user.avatar_url = None
+    await db.commit()
+    await db.refresh(current_user)
+    await delete_media_file(old_avatar_url)
     return current_user
 
 

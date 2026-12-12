@@ -32,6 +32,7 @@ class User(Base):
         default=False,
         server_default=text("false"),
     )
+    avatar_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -154,6 +155,7 @@ class Todo(Base):
         server_default=text("'medium'"),
     )
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

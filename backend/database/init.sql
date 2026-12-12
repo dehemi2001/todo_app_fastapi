@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(255) NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    avatar_url VARCHAR(255) NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -50,6 +51,7 @@ CREATE TABLE IF NOT EXISTS todos (
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
     priority VARCHAR(10) NOT NULL DEFAULT 'medium',
     due_date DATE NULL,
+    image_url VARCHAR(255) NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT ck_todos_status
@@ -87,6 +89,7 @@ SELECT
     t.status,
     t.priority,
     t.due_date,
+    t.image_url,
     t.created_at,
     t.updated_at,
     c.id AS category_id,

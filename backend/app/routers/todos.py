@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import case, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -16,6 +16,7 @@ from app.schemas import (
     TodoUpdate,
 )
 from app.security import get_current_user
+from app.media_service import delete_media_file, save_image
 
 router = APIRouter(prefix="/api/todos", tags=["Todos"])
 
@@ -196,6 +197,44 @@ async def update_todo(
     await db.commit()
     return await _get_user_todo(db, current_user.id, todo_id)
 
+@router.post("/{todo_id}/image", response_model=TodoResponse)
+async def upload_todo_image(
+    todo_id: int,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Todo:
+    todo = await _get_user_todo(db, current_user.id, todo_id)
+    old_image_url = todo.image_url
+    new_image_url = await save_image(file, "todos")
+
+    todo.image_url = new_image_url
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        await delete_media_file(new_image_url)
+        raise
+
+    await delete_media_file(old_image_url)
+    return await _get_user_todo(db, current_user.id, todo_id)
+
+
+@router.delete("/{todo_id}/image", response_model=TodoResponse)
+async def remove_todo_image(
+    todo_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Todo:
+    todo = await _get_user_todo(db, current_user.id, todo_id)
+    old_image_url = todo.image_url
+    if old_image_url is None:
+        return todo
+
+    todo.image_url = None
+    await db.commit()
+    await delete_media_file(old_image_url)
+    return await _get_user_todo(db, current_user.id, todo_id)
 
 @router.delete("/{todo_id}", response_model=MessageResponse)
 async def delete_todo(
@@ -204,7 +243,10 @@ async def delete_todo(
     db: AsyncSession = Depends(get_db),
 ) -> MessageResponse:
     todo = await _get_user_todo(db, current_user.id, todo_id)
+    old_image_url = todo.image_url
+
     await db.delete(todo)
     await db.commit()
+    await delete_media_file(old_image_url)
 
     return MessageResponse(message="Todo deleted successfully.")

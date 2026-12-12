@@ -169,7 +169,7 @@ async def create_todo(
     return await _get_user_todo(db, current_user.id, todo.id)
 
 
-@router.put("/{todo_id}", response_model=TodoResponse)
+@router.patch("/{todo_id}", response_model=TodoResponse)
 async def update_todo(
     todo_id: int,
     payload: TodoUpdate,

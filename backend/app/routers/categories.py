@@ -71,7 +71,7 @@ async def create_category(
     return category
 
 
-@router.put("/{category_id}", response_model=CategoryResponse)
+@router.patch("/{category_id}", response_model=CategoryResponse)
 async def update_category(
     category_id: int,
     payload: CategoryUpdate,

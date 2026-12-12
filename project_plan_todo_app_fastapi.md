@@ -21,7 +21,7 @@ A full-stack, production-ready Todo & Task Management web application built for 
 ## 2. Assignment Requirements Checklist
 Every feature below maps directly to the Deliverable 3 marking rubric:
 - [ ] **Database:** PostgreSQL with at least two related tables (this project uses 4 related tables with foreign keys, constraints, indexes, a trigger, and a view).
-- [ ] **Full CRUD:** Create, Read, Update, and Delete on the main entity (`todos`), plus full category management (`GET`, `POST`, `PUT`, `DELETE`).
+- [ ] **Full CRUD:** Create, Read, Update, and Delete on the main entity (`todos`), plus full category management (`GET`, `POST`, `PATCH`, `DELETE`).
 - [ ] **Search & Filter:** Search todos by title/description (`ILIKE`), filter by `status`, `priority`, and `category_id`, and sort by `due_date`, `created_at`, or `priority` (using SQL `CASE` priority ordering).
 - [ ] **Summary / Report:** SQL aggregation report (`COUNT`, `GROUP BY`, `CASE`) displaying total tasks, completed/in-progress/pending/overdue counts, and breakdowns by category and priority.
 - [ ] **Input Validation & Clear Errors:** Pydantic v2 validation on FastAPI + client-side validation in React TypeScript, returning structured, human-readable error messages.
@@ -157,7 +157,7 @@ CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 #### Categories (`/api/categories`) *(Protected)*
 * `GET /api/categories` — Lists categories belonging to the logged-in user.
 * `POST /api/categories` — Creates a new category (`name`, `color`), prevents duplicate names per user (`409 Conflict`).
-* `PUT /api/categories/{category_id}` — Updates `name` and/or `color` for a category owned by the logged-in user, enforcing per-user uniqueness.
+* `PATCH /api/categories/{category_id}` — Updates `name` and/or `color` for a category owned by the logged-in user, enforcing per-user uniqueness.
 * `DELETE /api/categories/{category_id}` — Deletes category owned by the user (todos in it have `category_id` set to `NULL`).
 
 #### Todos (`/api/todos`) *(Protected)*
@@ -169,7 +169,7 @@ CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
   * `sort_by` (`due_date` | `created_at` | `priority`) & `order` (`asc` | `desc`) — `priority` sorted via SQL `CASE` (`high=3, medium=2, low=1`), `due_date` uses `NULLS LAST`.
 * `GET /api/todos/{todo_id}` — Returns a single todo owned by the user.
 * `POST /api/todos` — Creates a new todo with Pydantic validation; verifies `category_id` (if provided) belongs to the current user.
-* `PUT /api/todos/{todo_id}` — Updates fields (`title`, `description`, `status`, `priority`, `due_date`, `category_id`), verifies `category_id` ownership if provided; `updated_at` is refreshed automatically.
+* `PATCH /api/todos/{todo_id}` — Updates fields (`title`, `description`, `status`, `priority`, `due_date`, `category_id`), verifies `category_id` ownership if provided; `updated_at` is refreshed automatically.
 * `POST /api/todos/{todo_id}/image` — Uploads/replaces an attachment image on a todo owned by the user (JPEG/PNG/WEBP, max 5 MB).
 * `DELETE /api/todos/{todo_id}/image` — Removes the todo's attachment image and deletes the old file from disk.
 * `DELETE /api/todos/{todo_id}` — Permanently deletes the todo owned by the user (and cleans up its attached image from disk).
@@ -313,7 +313,7 @@ Designed for a **1 GB RAM / 1 OCPU** Ubuntu VPS running PostgreSQL and multiple 
 3. **Commit 3 – ORM Models, Alembic Migrations & `init.sql`:** `app/models.py`, Alembic setup + initial migration (4 tables, `TIMESTAMPTZ`, constraints, indexes, `updated_at` trigger, `v_todos_with_categories` view), and matching `backend/database/init.sql` → run `alembic upgrade head` & verify in `pgAdmin`.
 4. **Commit 4 – Pydantic Schemas & Seed Script:** `app/schemas.py`, `app/security.py` (`bcrypt` + `PyJWT`), and `app/seed.py` (`python -m app.seed`) → verify seeded demo user/categories/todos in `pgAdmin`.
 5. **Commit 5 – Authentication & Gmail SMTP:** `app/email_service.py` (Gmail SMTP + dev fallback) and `app/routers/auth.py` (register, verify-email, resend-verification, login, me, forgot-password, reset-password) → test full auth flow in Postman.
-6. **Commit 6 – Categories API:** `app/routers/categories.py` (`GET`, `POST`, `PUT`, `DELETE`, per-user isolation) → test in Postman.
+6. **Commit 6 – Categories API:** `app/routers/categories.py` (`GET`, `POST`, `PATCH`, `DELETE`, per-user isolation) → test in Postman.
 7. **Commit 7 – Todos CRUD + Search, Filter & Sort:** `app/routers/todos.py` (full CRUD, `ILIKE` search, filters, SQL `CASE` priority sorting, category ownership checks) → test in Postman.
 8. **Commit 8 – Summary Reports API:** `app/routers/reports.py` (`GET /api/reports/summary` with PostgreSQL aggregations) → test in Postman.
 

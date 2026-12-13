@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
+  AlertTriangle,
+  ArrowRight,
+  BarChart3,
+  CheckCircle2,
   CheckSquare,
-  ChevronDown,
-  ChevronUp,
+  Clock,
+  Layers,
+  ListTodo,
   Plus,
   RefreshCw,
   X,
@@ -14,8 +20,6 @@ import CategoryManager from '../components/CategoryManager';
 import ConfirmModal from '../components/ConfirmModal';
 import FilterBar from '../components/FilterBar';
 import Navbar from '../components/Navbar';
-import ProfileModal from '../components/ProfileModal';
-import SummaryReport from '../components/SummaryReport';
 import TodoCard from '../components/TodoCard';
 import TodoModal from '../components/TodoModal';
 import { useAuth } from '../context/AuthContext';
@@ -41,6 +45,16 @@ function getGreeting(): string {
 export default function DashboardPage() {
   const { user } = useAuth();
   const toast = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Initialize category filter from deep-link query params (e.g. from /analytics)
+  const initialCategoryParam = searchParams.get('category');
+  const parsedInitialCategory =
+    initialCategoryParam && /^\d+$/.test(initialCategoryParam)
+      ? Number(initialCategoryParam)
+      : null;
+  const initialUncategorized =
+    !parsedInitialCategory && searchParams.get('uncategorized') === 'true';
 
   // Core data
   const [todos, setTodos] = useState<Todo[]>([]);
@@ -57,14 +71,16 @@ export default function DashboardPage() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TodoStatus | ''>('');
   const [priorityFilter, setPriorityFilter] = useState<TodoPriority | ''>('');
-  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
-  const [uncategorizedOnly, setUncategorizedOnly] = useState(false);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
+    parsedInitialCategory
+  );
+  const [uncategorizedOnly, setUncategorizedOnly] = useState<boolean>(
+    initialUncategorized
+  );
   const [sortBy, setSortBy] = useState<TodoSortBy>('created_at');
   const [order, setOrder] = useState<SortOrder>('desc');
 
-  // UI modals & panels
-  const [showSummary, setShowSummary] = useState(true);
-  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  // UI modals
   const [isTodoModalOpen, setIsTodoModalOpen] = useState(false);
   const [editingTodo, setEditingTodo] = useState<Todo | null>(null);
 
@@ -78,6 +94,21 @@ export default function DashboardPage() {
     url: string;
     title: string;
   } | null>(null);
+
+  // Sync URL query params cleanly if navigated from /analytics
+  useEffect(() => {
+    const catParam = searchParams.get('category');
+    const uncatParam = searchParams.get('uncategorized');
+    if (catParam && /^\d+$/.test(catParam)) {
+      setSelectedCategoryId(Number(catParam));
+      setUncategorizedOnly(false);
+      setSearchParams({}, { replace: true });
+    } else if (uncatParam === 'true') {
+      setSelectedCategoryId(null);
+      setUncategorizedOnly(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   // Debounce search input by 300ms
   useEffect(() => {
@@ -112,7 +143,7 @@ export default function DashboardPage() {
       const data = await reportsApi.getSummary();
       setReport(data);
     } catch (err) {
-      toast.error(extractApiError(err, 'Failed to load summary report.').message);
+      toast.error(extractApiError(err, 'Failed to load summary stats.').message);
     } finally {
       setIsLoadingReport(false);
     }
@@ -256,41 +287,78 @@ export default function DashboardPage() {
     setIsTodoModalOpen(true);
   };
 
+  const quickStats: Array<{
+    label: string;
+    value: number;
+    icon: typeof ListTodo;
+    color: string;
+    active: boolean;
+    onClick: () => void;
+  }> = report
+    ? [
+        {
+          label: 'Total',
+          value: report.total_todos,
+          icon: ListTodo,
+          color: 'text-indigo-600 bg-indigo-50',
+          active: statusFilter === '',
+          onClick: () => setStatusFilter(''),
+        },
+        {
+          label: 'Pending',
+          value: report.pending_count,
+          icon: Clock,
+          color: 'text-amber-600 bg-amber-50',
+          active: statusFilter === 'pending',
+          onClick: () =>
+            setStatusFilter((prev) => (prev === 'pending' ? '' : 'pending')),
+        },
+        {
+          label: 'In Progress',
+          value: report.in_progress_count,
+          icon: Layers,
+          color: 'text-sky-600 bg-sky-50',
+          active: statusFilter === 'in_progress',
+          onClick: () =>
+            setStatusFilter((prev) => (prev === 'in_progress' ? '' : 'in_progress')),
+        },
+        {
+          label: 'Completed',
+          value: report.completed_count,
+          icon: CheckCircle2,
+          color: 'text-emerald-600 bg-emerald-50',
+          active: statusFilter === 'completed',
+          onClick: () =>
+            setStatusFilter((prev) => (prev === 'completed' ? '' : 'completed')),
+        },
+      ]
+    : [];
+
   return (
     <div className="min-h-screen bg-slate-50 pb-12">
-      <Navbar
-        onOpenProfile={() => setIsProfileOpen(true)}
-        onNewTodo={openCreateTodoModal}
-      />
+      <Navbar onNewTodo={openCreateTodoModal} />
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-        {/* Greeting & Top Controls */}
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+        {/* Compact Header */}
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
               {todayLabel}
             </p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">
               {getGreeting()}, {firstName}
             </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowSummary((prev) => !prev)}
+            <Link
+              to="/analytics"
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-indigo-300 hover:text-indigo-600"
             >
-              {showSummary ? (
-                <>
-                  <ChevronUp className="h-4 w-4" /> Hide Analytics
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="h-4 w-4" /> Show Analytics
-                </>
-              )}
-            </button>
+              <BarChart3 className="h-3.5 w-3.5 text-indigo-600" />
+              Full Analytics
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
 
             <button
               type="button"
@@ -308,21 +376,65 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Summary Analytics Panel */}
-        {showSummary && (
-          <SummaryReport
-            report={report}
-            isLoading={isLoadingReport}
-            onSelectCategory={(catId, isUncat) => {
-              if (isUncat) {
-                setSelectedCategoryId(null);
-                setUncategorizedOnly(true);
-              } else {
-                setSelectedCategoryId(catId);
-                setUncategorizedOnly(false);
-              }
-            }}
-          />
+        {/* Sleek Interactive Quick-Stat Strip (keeps Tasks above the fold!) */}
+        {report && (
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+            {quickStats.map(({ label, value, icon: Icon, color, active, onClick }) => (
+              <button
+                key={label}
+                type="button"
+                onClick={onClick}
+                className={`flex items-center justify-between rounded-xl border bg-white px-3.5 py-2.5 text-left transition ${
+                  active
+                    ? 'border-indigo-300 ring-2 ring-indigo-500/15'
+                    : 'border-slate-200/80 hover:border-slate-300'
+                }`}
+              >
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    {label}
+                  </p>
+                  <p className="text-lg font-bold text-slate-900">{value}</p>
+                </div>
+                <div
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${color}`}
+                >
+                  <Icon className="h-4 w-4" />
+                </div>
+              </button>
+            ))}
+
+            <Link
+              to="/analytics"
+              className={`col-span-2 flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition sm:col-span-1 ${
+                report.overdue_count > 0
+                  ? 'border-rose-200 bg-rose-50/50 hover:border-rose-300'
+                  : 'border-slate-200/80 bg-white hover:border-slate-300'
+              }`}
+            >
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Overdue
+                </p>
+                <p
+                  className={`text-lg font-bold ${
+                    report.overdue_count > 0 ? 'text-rose-700' : 'text-slate-900'
+                  }`}
+                >
+                  {report.overdue_count}
+                </p>
+              </div>
+              <div
+                className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                  report.overdue_count > 0
+                    ? 'bg-rose-100 text-rose-600'
+                    : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                <AlertTriangle className="h-4 w-4" />
+              </div>
+            </Link>
+          </div>
         )}
 
         {/* Workspace Grid: Categories Sidebar + Todos Main Column */}
@@ -459,11 +571,6 @@ export default function DashboardPage() {
       </main>
 
       {/* Modals */}
-      <ProfileModal
-        isOpen={isProfileOpen}
-        onClose={() => setIsProfileOpen(false)}
-      />
-
       <TodoModal
         isOpen={isTodoModalOpen}
         todo={editingTodo}

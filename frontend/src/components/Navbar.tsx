@@ -1,14 +1,27 @@
-import { CheckCircle2, LogOut, Plus, Settings } from 'lucide-react';
+import { Link, NavLink } from 'react-router-dom';
+import {
+  BarChart3,
+  CheckCircle2,
+  CheckSquare,
+  LogOut,
+  Plus,
+  Settings,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { getInitials, resolveMediaUrl } from '../utils/helpers';
 
 interface NavbarProps {
-  onOpenProfile: () => void;
   onNewTodo?: () => void;
 }
 
-export default function Navbar({ onOpenProfile, onNewTodo }: NavbarProps) {
+const NAV_ITEMS = [
+  { to: '/', label: 'Tasks', icon: CheckSquare, end: true },
+  { to: '/analytics', label: 'Analytics', icon: BarChart3, end: false },
+  { to: '/settings', label: 'Settings', icon: Settings, end: false },
+];
+
+export default function Navbar({ onNewTodo }: NavbarProps) {
   const { user, logout } = useAuth();
   const toast = useToast();
 
@@ -20,21 +33,49 @@ export default function Navbar({ onOpenProfile, onNewTodo }: NavbarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        {/* Brand */}
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm shadow-indigo-600/20">
-            <CheckCircle2 className="h-5 w-5" />
-          </div>
-          <div className="leading-tight">
-            <span className="text-base font-bold tracking-tight text-slate-900">
-              TaskFlow
-            </span>
-            <span className="hidden text-xs text-slate-400 sm:block">
-              PostgreSQL Workspace
-            </span>
-          </div>
+        {/* Brand + Desktop Navigation */}
+        <div className="flex items-center gap-6">
+          <Link to="/" className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm shadow-indigo-600/20">
+              <CheckCircle2 className="h-5 w-5" />
+            </div>
+            <div className="leading-tight">
+              <span className="text-base font-bold tracking-tight text-slate-900">
+                TaskFlow
+              </span>
+              <span className="hidden text-[11px] text-slate-400 sm:block">
+                PostgreSQL Workspace
+              </span>
+            </div>
+          </Link>
+
+          <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
+            {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) =>
+                  `relative inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
+                    isActive
+                      ? 'bg-indigo-50 text-indigo-700'
+                      : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+                  }`
+                }
+              >
+                <Icon className="h-4 w-4" />
+                {label}
+                {to === '/settings' && user?.pending_email && (
+                  <span
+                    className="h-2 w-2 rounded-full bg-amber-500"
+                    title="Pending email verification"
+                  />
+                )}
+              </NavLink>
+            ))}
+          </nav>
         </div>
 
         {/* Actions & User Menu */}
@@ -50,11 +91,10 @@ export default function Navbar({ onOpenProfile, onNewTodo }: NavbarProps) {
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenProfile}
+          <Link
+            to="/settings"
             className="group flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white py-1.5 pr-3 pl-1.5 text-left transition hover:border-indigo-300 hover:bg-slate-50"
-            title="Profile & Security Settings"
+            title="Account Settings"
           >
             {avatarSrc ? (
               <img
@@ -75,8 +115,7 @@ export default function Navbar({ onOpenProfile, onNewTodo }: NavbarProps) {
                 {user?.email}
               </p>
             </div>
-            <Settings className="hidden h-4 w-4 text-slate-400 transition group-hover:text-indigo-600 sm:block" />
-          </button>
+          </Link>
 
           <button
             type="button"
@@ -85,10 +124,37 @@ export default function Navbar({ onOpenProfile, onNewTodo }: NavbarProps) {
             title="Sign out"
           >
             <LogOut className="h-4 w-4" />
-            <span className="hidden md:inline">Sign out</span>
+            <span className="hidden lg:inline">Sign out</span>
           </button>
         </div>
       </div>
+
+      {/* Mobile Navigation Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="flex items-center gap-1 border-t border-slate-100 bg-white px-4 py-2 md:hidden"
+      >
+        {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={({ isActive }) =>
+              `flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+                isActive
+                  ? 'bg-indigo-50 text-indigo-700'
+                  : 'text-slate-600 hover:bg-slate-50'
+              }`
+            }
+          >
+            <Icon className="h-4 w-4" />
+            {label}
+            {to === '/settings' && user?.pending_email && (
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+            )}
+          </NavLink>
+        ))}
+      </nav>
     </header>
   );
 }

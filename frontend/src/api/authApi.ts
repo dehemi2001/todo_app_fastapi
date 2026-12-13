@@ -2,6 +2,8 @@ import apiClient from './axios';
 import type {
   AuthResponse,
   ChangePasswordPayload,
+  DeleteAccountPayload,
+  EmailChangePayload,
   EmailPayload,
   LoginPayload,
   MessageResponse,
@@ -64,6 +66,32 @@ export const authApi = {
   async changePassword(payload: ChangePasswordPayload): Promise<MessageResponse> {
     const { data } = await apiClient.post<MessageResponse>(
       '/auth/change-password',
+      payload
+    );
+    return data;
+  },
+
+  async requestEmailChange(payload: EmailChangePayload): Promise<User> {
+    const { data } = await apiClient.post<User>('/auth/request-email-change', payload);
+    return data;
+  },
+
+  async cancelEmailChange(): Promise<User> {
+    const { data } = await apiClient.delete<User>('/auth/request-email-change');
+    return data;
+  },
+
+  async confirmEmailChange(token: string): Promise<MessageResponse> {
+    const { data } = await apiClient.get<MessageResponse>(
+      '/auth/confirm-email-change',
+      { params: { token } }
+    );
+    return data;
+  },
+
+  async deleteAccount(payload: DeleteAccountPayload): Promise<MessageResponse> {
+    const { data } = await apiClient.post<MessageResponse>(
+      '/auth/delete-account',
       payload
     );
     return data;

@@ -17,6 +17,7 @@ export interface User {
   id: number;
   full_name: string;
   email: string;
+  pending_email: string | null;
   is_verified: boolean;
   avatar_url: string | null;
   created_at: string;
@@ -55,6 +56,15 @@ export interface UserProfileUpdatePayload {
 export interface ChangePasswordPayload {
   current_password: string;
   new_password: string;
+}
+
+export interface EmailChangePayload {
+  new_email: string;
+  current_password: string;
+}
+
+export interface DeleteAccountPayload {
+  password: string;
 }
 
 export interface Category {

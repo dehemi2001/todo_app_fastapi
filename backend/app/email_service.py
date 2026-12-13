@@ -168,3 +168,52 @@ async def send_password_reset_email(
         html_body=html_body,
         fallback_url=reset_url,
     )
+
+
+async def send_email_change_verification_email(
+    to_email: str, full_name: str, token: str
+) -> None:
+    confirm_url = (
+        f"{settings.frontend_url.rstrip('/')}/verify-email-change?token={token}"
+    )
+    safe_name = html.escape(full_name)
+
+    plain_body = (
+        f"Hi {full_name},\n\n"
+        "You requested to change the email address on your Todo App account to this address.\n"
+        "Confirm your new email address by opening the link below:\n"
+        f"{confirm_url}\n\n"
+        "This link will expire in 1 hour.\n"
+        "If you did not request this change, you can safely ignore this email and your account email will remain unchanged.\n"
+    )
+
+    html_body = f"""\
+<!DOCTYPE html>
+<html>
+  <body style="font-family: Arial, sans-serif; color: #1f2937; line-height: 1.6;">
+    <div style="max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 8px;">
+      <h2 style="margin-top: 0; color: #111827;">Confirm your new email address</h2>
+      <p>Hi {safe_name},</p>
+      <p>You requested to update your <strong>Todo App</strong> account email to this address. Click the button below to confirm:</p>
+      <p style="margin: 24px 0;">
+        <a href="{confirm_url}" style="background-color: #4f46e5; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold;">
+          Confirm New Email
+        </a>
+      </p>
+      <p style="font-size: 13px; color: #6b7280;">
+        Or copy and paste this link into your browser:<br />
+        <a href="{confirm_url}" style="color: #4f46e5;">{confirm_url}</a>
+      </p>
+      <p style="font-size: 13px; color: #6b7280;">This link expires in 1 hour. If you didn't request this change, ignore this email.</p>
+    </div>
+  </body>
+</html>
+"""
+
+    await _send_email(
+        to_email=to_email,
+        subject="Confirm your new Todo App email address",
+        plain_body=plain_body,
+        html_body=html_body,
+        fallback_url=confirm_url,
+    )

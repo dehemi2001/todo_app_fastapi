@@ -25,6 +25,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     full_name: Mapped[str] = mapped_column(String(100), nullable=False)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    pending_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     is_verified: Mapped[bool] = mapped_column(
         Boolean,
@@ -57,7 +58,7 @@ class AuthToken(Base):
     __tablename__ = "auth_tokens"
     __table_args__ = (
         CheckConstraint(
-            "token_type IN ('verify_email', 'reset_password')",
+            "token_type IN ('verify_email', 'reset_password', 'change_email')",
             name="ck_auth_tokens_token_type",
         ),
         Index("idx_auth_tokens_user_id", "user_id"),

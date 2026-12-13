@@ -40,6 +40,7 @@ Schema is managed by **Alembic migrations** (`backend/alembic/`) for dev/product
 | `id` | `SERIAL` | `PRIMARY KEY` |
 | `full_name` | `VARCHAR(100)` | `NOT NULL` |
 | `email` | `VARCHAR(255)` | `UNIQUE NOT NULL` |
+| `pending_email` | `VARCHAR(255)` | `NULL` |
 | `password_hash` | `TEXT` | `NOT NULL` |
 | `is_verified` | `BOOLEAN` | `DEFAULT FALSE NOT NULL` |
 | `avatar_url` | `VARCHAR(255)` | `NULL` |
@@ -52,7 +53,7 @@ Handles email confirmation and password reset links securely.
 | `id` | `SERIAL` | `PRIMARY KEY` |
 | `user_id` | `INTEGER` | `NOT NULL REFERENCES users(id) ON DELETE CASCADE` |
 | `token` | `VARCHAR(255)` | `UNIQUE NOT NULL` |
-| `token_type` | `VARCHAR(20)` | `NOT NULL CHECK (token_type IN ('verify_email', 'reset_password'))` |
+| `token_type` | `VARCHAR(20)` | `NOT NULL CHECK (token_type IN ('verify_email', 'reset_password', 'change_email'))` |
 | `expires_at` | `TIMESTAMPTZ` | `NOT NULL` |
 | `used` | `BOOLEAN` | `DEFAULT FALSE NOT NULL` |
 
@@ -151,6 +152,10 @@ CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 * `GET /api/auth/me` — Returns current authenticated user profile (including `avatar_url`).
 * `PATCH /api/auth/me` — Updates the logged-in user's profile (`full_name`).
 * `POST /api/auth/change-password` — Verifies current password and updates to a new strong password.
+* `POST /api/auth/request-email-change` — Verifies current password, stores `pending_email`, and sends a 1-hour verification link to the new address.
+* `DELETE /api/auth/request-email-change` — Cancels a pending email change request.
+* `GET /api/auth/confirm-email-change?token=...` — Validates `change_email` token and switches `users.email` to the verified `pending_email`.
+* `POST /api/auth/delete-account` — Verifies password, deletes user + all related rows via PostgreSQL `ON DELETE CASCADE`, and cleans up all uploaded avatar & todo images from disk.
 * `POST /api/auth/me/avatar` — Uploads/replaces the logged-in user's profile avatar (JPEG/PNG/WEBP, max 5 MB).
 * `DELETE /api/auth/me/avatar` — Removes the user's avatar and deletes the old file from disk.
 * `POST /api/auth/forgot-password` — Generates `reset_password` token and sends reset link via Gmail (always returns a generic success message to avoid email enumeration).

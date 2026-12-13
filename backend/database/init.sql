@@ -4,6 +4,7 @@
 --   1) create_initial_tables
 --   2) add_updated_at_trigger_and_todos_view
 --   3) add_avatar_url_and_image_url_columns
+--   4) add_pending_email_and_change_email_token
 -- ============================================================
 
 -- 1. Users Table
@@ -11,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     full_name VARCHAR(100) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
+    pending_email VARCHAR(255) NULL,
     password_hash TEXT NOT NULL,
     is_verified BOOLEAN NOT NULL DEFAULT FALSE,
     avatar_url VARCHAR(255) NULL,
@@ -26,7 +28,7 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
     expires_at TIMESTAMPTZ NOT NULL,
     used BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT ck_auth_tokens_token_type
-        CHECK (token_type IN ('verify_email', 'reset_password'))
+        CHECK (token_type IN ('verify_email', 'reset_password', 'change_email'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_auth_tokens_user_id ON auth_tokens(user_id);

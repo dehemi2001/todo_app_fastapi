@@ -108,12 +108,28 @@ class ChangePasswordRequest(BaseModel):
     def check_password_strength(cls, value: str) -> str:
         return _validate_strong_password(value)
 
+
+class EmailChangeRequest(BaseModel):
+    new_email: EmailStr
+    current_password: str = Field(..., min_length=1, max_length=72)
+
+    @field_validator("new_email")
+    @classmethod
+    def normalize_new_email(cls, value: EmailStr) -> str:
+        return str(value).strip().lower()
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=72)
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     full_name: str
     email: EmailStr
+    pending_email: EmailStr | None = None
     is_verified: bool
     avatar_url: str | None = None
     created_at: datetime

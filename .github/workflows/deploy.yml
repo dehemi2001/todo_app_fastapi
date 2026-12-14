@@ -1,0 +1,124 @@
+name: CI/CD Deploy to Oracle Cloud VPS
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: todoapp-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: Build & Verify (Backend + Frontend)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies & verify FastAPI app
+        working-directory: backend
+        env:
+          APP_ENV: development
+          DB_HOST: localhost
+          DB_PORT: "5432"
+          DB_NAME: todo_app_fastapi
+          DB_USER: postgres
+          DB_PASSWORD: ci_dummy_password
+          SECRET_KEY: ci_dummy_secret_key_for_schema_validation_only
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          python -m compileall -q app alembic
+          python -c "from app.main import app; paths = app.openapi()['paths']; assert '/api/health' in paths; print(f'Backend OpenAPI verified ({len(paths)} paths)')"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build production frontend bundle
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Upload built frontend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+
+  deploy:
+    name: Deploy to todoapp.dynv6.net
+    needs: ci
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download built frontend artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Configure SSH access
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Sync frontend/dist to VPS via rsync
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/id_deploy "$VPS_USER@$VPS_HOST" "mkdir -p /home/ubuntu/todo_app_fastapi/frontend/dist"
+          rsync -az --delete --chmod=D755,F644 \
+            -e "ssh -i ~/.ssh/id_deploy" \
+            frontend/dist/ \
+            "$VPS_USER@$VPS_HOST:/home/ubuntu/todo_app_fastapi/frontend/dist/"
+
+      - name: Update backend, run Alembic migrations & restart Uvicorn
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/id_deploy "$VPS_USER@$VPS_HOST" << 'EOF'
+            set -euo pipefail
+            cd /home/ubuntu/todo_app_fastapi
+            git pull --ff-only origin main
+            cd backend
+            source venv/bin/activate
+            pip install -r requirements.txt
+            alembic upgrade head
+            sudo -n systemctl restart uvicorn_todoapp
+            sudo -n systemctl is-active --quiet uvicorn_todoapp
+          EOF
+
+      - name: Verify live production health endpoint
+        run: |
+          curl -fsS --retry 5 --retry-delay 2 --retry-all-errors https://todoapp.dynv6.net/api/health
+          echo ""

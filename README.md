@@ -41,6 +41,9 @@ It pairs a normalized **3NF PostgreSQL** database with a **100% async FastAPI** 
 
 ```text
 todo_app_fastapi/
+├── .github/
+│   └── workflows/
+│       └── deploy.yml             # GitHub Actions CI/CD (build, verify, rsync & VPS restart)
 ├── README.md
 ├── .gitignore
 ├── backend/
@@ -72,6 +75,7 @@ todo_app_fastapi/
     ├── package.json
     ├── vite.config.ts
     ├── .env.example
+    ├── .env.production            # Production VITE_API_BASE_URL=/api loaded by `npm run build`
     ├── public/
     │   └── favicon.svg
     └── src/
@@ -228,6 +232,9 @@ Open **http://localhost:5173** and sign in with the seeded demo account (or clic
 6. **`422 Unprocessable Entity` on `multipart/form-data` image uploads in Postman**
    * **Cause:** Selecting a file in Postman `form-data` without entering the key name `file`.
    * **Fix:** Our global `RequestValidationError` handler immediately pinpoints `{"field": "file", "message": "Field required"}`; setting the form-data key to `file` (type `File`) resolves it.
+7. **Production frontend showing `"Unable to reach the server"` after building on Windows Git Bash**
+   * **Cause:** Running `VITE_API_BASE_URL=/api npm run build` inside Windows Git Bash (MSYS2) caused automatic POSIX-to-Windows path conversion, baking `C:/Program Files/Git/api` into the compiled JS bundle.
+   * **Fix:** Added [`frontend/.env.production`](frontend/.env.production) (`VITE_API_BASE_URL=/api`), which Vite loads automatically on `npm run build` without inline shell variables — completely eliminating MSYS2 path mangling across Windows and Linux.
 
 ---
 
@@ -288,10 +295,9 @@ python -m app.seed
 ```
 
 ### 3. Build the Production Frontend Bundle
-*(Build locally or on the server with swap enabled using `VITE_API_BASE_URL=/api` so requests go same-origin through Nginx:)*
+`frontend/.env.production` automatically sets `VITE_API_BASE_URL=/api` during production builds so API requests go same-origin through Nginx (build locally or via GitHub Actions to avoid Node.js RAM usage on a 1 GB VPS):
 ```bash
-cd /home/ubuntu/todo_app_fastapi/frontend
-printf "VITE_API_BASE_URL=/api\n" > .env
+cd frontend
 npm ci
 npm run build
 ```
@@ -403,3 +409,26 @@ sudo systemctl reload nginx
 Verify live deployment:
 * Visit `https://todoapp.dynv6.net`
 * Check `https://todoapp.dynv6.net/api/health` → `{"status":"ok","database":"connected","environment":"production"}`
+
+---
+
+## Automated CI/CD Pipeline (GitHub Actions)
+
+Every push or pull request to `main` triggers [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml):
+
+1. **`ci` Job (Runs on Push & PR to `main`):**
+   * **Backend Verification:** Installs `backend/requirements.txt` on Python 3.12, compiles all Python modules (`compileall`), and validates that FastAPI's OpenAPI schema loads cleanly.
+   * **Frontend Build:** Runs `npm ci && npm run build` on Node 22 (using `frontend/.env.production` → `/api`) and uploads `frontend/dist` as a workflow artifact.
+   * Any TypeScript, Vite, or Python error fails the pipeline and blocks deployment.
+2. **`deploy` Job (Runs on Push to `main` or Manual Trigger after `ci` passes):**
+   * Downloads the built `frontend/dist` artifact and syncs it to the VPS via `rsync -az --delete --chmod=D755,F644` over SSH (zero Node.js runtime or build RAM used on the 1 GB VPS).
+   * SSHs into the VPS to run `git pull --ff-only origin main`, `pip install -r requirements.txt`, `alembic upgrade head`, and `sudo -n systemctl restart uvicorn_todoapp`.
+   * Probes `https://todoapp.dynv6.net/api/health` with retries to confirm the live service is healthy.
+
+### Required GitHub Repository Secrets
+Configure these under **Settings → Secrets and variables → Actions**:
+* `VPS_HOST` — Server IP address or hostname
+* `VPS_USER` — SSH username (e.g., `ubuntu`)
+* `VPS_SSH_KEY` — Private SSH key authorized on the server
+
+*(Ensure `rsync` is installed on the VPS and grant passwordless `systemctl restart uvicorn_todoapp` via `/etc/sudoers.d/uvicorn_todoapp` if the SSH user does not already have passwordless sudo.)*

@@ -227,6 +227,9 @@ Define strict interfaces for:
 
 ```text
 todo_app_fastapi/
+├── .github/
+│   └── workflows/
+│       └── deploy.yml           # GitHub Actions CI/CD pipeline (build, verify, rsync & VPS restart)
 ├── project_plan_todo_app_fastapi.md
 ├── README.md
 ├── .gitignore                   # Includes .env, venv/, node_modules/, dist/, deployments.txt, *.docx
@@ -263,6 +266,9 @@ todo_app_fastapi/
     ├── tsconfig.json
     ├── vite.config.ts
     ├── .env.example
+    ├── .env.production          # Production VITE_API_BASE_URL=/api loaded automatically by `npm run build`
+    ├── public/
+    │   └── favicon.svg
     └── src/
         ├── main.tsx
         ├── App.tsx
@@ -289,9 +295,12 @@ todo_app_fastapi/
             ├── LoginPage.tsx
             ├── RegisterPage.tsx
             ├── VerifyEmailPage.tsx
+            ├── VerifyEmailChangePage.tsx
             ├── ForgotPasswordPage.tsx
             ├── ResetPasswordPage.tsx
-            └── DashboardPage.tsx
+            ├── DashboardPage.tsx
+            ├── AnalyticsPage.tsx
+            └── SettingsPage.tsx
 ```
 
 ---
@@ -310,6 +319,9 @@ Designed for a **1 GB RAM / 1 OCPU** Ubuntu VPS running PostgreSQL and multiple 
   * **Nginx** serves `frontend/dist/` directly at `/` with `try_files $uri $uri/ /index.html;` (for React Router routes like `/verify-email` and `/reset-password`), serves uploaded images at `/media/` (`alias /home/ubuntu/todo_app_fastapi/backend/media/;`), and proxies `/api/` to `http://127.0.0.1:8006`.
   * Single domain (`todoapp.dynv6.net`) + single **Certbot** SSL certificate (`certbot --nginx -d todoapp.dynv6.net`), eliminating cross-origin CORS issues in production.
   * **Nginx rate limiting (`limit_req_zone`)** on `/api/auth/` routes to protect login, registration, and password reset endpoints against brute-force abuse with zero extra Python RAM overhead.
+* **Automated CI/CD (GitHub Actions — `.github/workflows/deploy.yml`):**
+  * **CI gate (`ci` job):** Verifies backend Python compilation + OpenAPI load and builds `frontend/dist` (`npm ci && npm run build` using `frontend/.env.production`) on GitHub's runner.
+  * **CD deploy (`deploy` job):** Syncs `frontend/dist` to the VPS via `rsync --delete`, runs `git pull --ff-only`, installs Python deps, applies `alembic upgrade head`, restarts `uvicorn_todoapp`, and verifies `https://todoapp.dynv6.net/api/health` using GitHub Repository Secrets (`VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`).
 
 ---
 
